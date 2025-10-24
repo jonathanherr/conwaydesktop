@@ -1,0 +1,12 @@
+[Unit]
+Description=Conway's Game of Life Desktop Widget
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/home/jonathan/warp/conway-desktop/launch_bottom_strip.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

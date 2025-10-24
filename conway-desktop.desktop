@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Conway Desktop Widget
+Comment=Conway's Game of Life desktop widget on 2nd monitor
+Exec=/home/jonathan/warp/conway-desktop/launch_bottom_strip.sh
+Terminal=false
+StartupNotify=false
+Categories=Utility;
+X-GNOME-Autostart-enabled=true
