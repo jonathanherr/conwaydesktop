@@ -94,8 +94,9 @@ def run(cfg):
     width, height = compute_window_size(cfg, monitor)
     x, y = compute_window_pos(cfg, monitor, width, height)
     
-    # Create window
-    win, has_argb = create_transparent_window(dpy, x, y, width, height, cfg.override_redirect)
+    # Create window (with mouse events enabled if not click-through)
+    enable_mouse = not cfg.click_through
+    win, has_argb = create_transparent_window(dpy, x, y, width, height, cfg.override_redirect, enable_mouse)
     
     # Get actual window depth
     win_depth = 32 if has_argb else 24
@@ -126,6 +127,10 @@ def run(cfg):
     # Initialize Cairo renderer
     renderer = CairoRenderer(width, height, cfg.alive_rgba, cfg.bg_opacity)
     
+    # Mouse drag state
+    is_dragging = False
+    last_drag_cell = None
+    
     # Frame timing
     target_dt = 1.0 / cfg.fps
     last_frame_time = time.perf_counter()
@@ -144,9 +149,48 @@ def run(cfg):
                     logger.debug("Expose event received")
                 elif event.type == X.ConfigureNotify:
                     logger.debug("ConfigureNotify event received")
+                elif event.type == X.ButtonPress:
+                    # Start dragging - always create living cells
+                    is_dragging = True
+                    mouse_x = event.event_x
+                    mouse_y = event.event_y
+                    
+                    # Convert screen coordinates to grid coordinates
+                    grid_col = mouse_x // cfg.cell_size
+                    grid_row = mouse_y // cfg.cell_size
+                    
+                    # Check bounds and create living cell
+                    if 0 <= grid_row < rows and 0 <= grid_col < cols:
+                        life.grid[grid_row, grid_col] = 1
+                        last_drag_cell = (grid_row, grid_col)
+                        logger.info(f"Started drawing at ({grid_row}, {grid_col}) - pausing simulation")
+                elif event.type == X.ButtonRelease:
+                    # Stop dragging
+                    if is_dragging:
+                        logger.info("Stopped drawing - resuming simulation")
+                        is_dragging = False
+                        last_drag_cell = None
+                elif event.type == X.MotionNotify:
+                    # Handle mouse drag to draw living cells
+                    if is_dragging:
+                        mouse_x = event.event_x
+                        mouse_y = event.event_y
+                        
+                        # Convert screen coordinates to grid coordinates
+                        grid_col = mouse_x // cfg.cell_size
+                        grid_row = mouse_y // cfg.cell_size
+                        
+                        # Check bounds and create living cell (avoid duplicates)
+                        if 0 <= grid_row < rows and 0 <= grid_col < cols:
+                            if last_drag_cell != (grid_row, grid_col):
+                                life.grid[grid_row, grid_col] = 1
+                                last_drag_cell = (grid_row, grid_col)
             
-            # Step the simulation
-            changed, stable = life.step()
+            # Step the simulation (pause while drawing)
+            if not is_dragging:
+                changed, stable = life.step()
+            else:
+                changed, stable = False, False
             now = time.monotonic()
             
             # Check if we should restart (improved stagnation detection)

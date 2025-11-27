@@ -55,7 +55,7 @@ def find_argb_visual(dpy):
         return None
 
 
-def create_transparent_window(dpy, x, y, w, h, override_redirect=False):
+def create_transparent_window(dpy, x, y, w, h, override_redirect=False, enable_mouse=True):
     """Create a transparent X11 window.
     
     Args:
@@ -63,12 +63,18 @@ def create_transparent_window(dpy, x, y, w, h, override_redirect=False):
         x, y: Window position
         w, h: Window dimensions
         override_redirect: If True, bypass window manager
+        enable_mouse: If True, enable mouse button events
         
     Returns:
         Tuple of (window, has_argb)
     """
     screen = dpy.screen()
     root = screen.root
+    
+    # Set event mask based on mouse enable flag
+    event_mask = X.ExposureMask | X.StructureNotifyMask
+    if enable_mouse:
+        event_mask |= X.ButtonPressMask | X.ButtonReleaseMask | X.PointerMotionMask
     
     # Try to find ARGB visual
     visual_id = find_argb_visual(dpy)
@@ -87,7 +93,7 @@ def create_transparent_window(dpy, x, y, w, h, override_redirect=False):
                 background_pixel=0,
                 border_pixel=0,
                 colormap=cmap,
-                event_mask=(X.ExposureMask | X.StructureNotifyMask),
+                event_mask=event_mask,
                 override_redirect=override_redirect
             )
             
@@ -107,7 +113,7 @@ def create_transparent_window(dpy, x, y, w, h, override_redirect=False):
         visual=X.CopyFromParent,
         background_pixmap=1,  # ParentRelative (copies root window background)
         border_pixel=0,
-        event_mask=(X.ExposureMask | X.StructureNotifyMask),
+        event_mask=event_mask,
         override_redirect=override_redirect
     )
     
