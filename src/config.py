@@ -28,6 +28,8 @@ class Config:
     cell_size: int = 8
     alive_color: str = '#6EFF6EFF'
     alive_rgba: tuple = field(default_factory=lambda: (0.435, 1.0, 0.435, 1.0))
+    red_color: str = '#FF0000FF'
+    red_rgba: tuple = field(default_factory=lambda: (1.0, 0.0, 0.0, 1.0))
     bg_opacity: float = 0.0  # Background opacity 0.0-1.0
     
     # Game configuration
@@ -36,15 +38,19 @@ class Config:
     stable_seconds: int = 15
     restart_on_stable: bool = True
     seed: Optional[int] = None
+    two_color: bool = False
+    interaction_prob: float = 0.05
+    generations_mode: bool = False
     
     # X11/WM configuration
-    window_type: str = 'desktop'  # 'desktop' or 'dock'
+    window_type: str = 'desktop'  # 'desktop', 'dock', or 'normal'
     sticky: bool = True
     skip_taskbar: bool = True
     skip_pager: bool = True
     below: bool = True
     click_through: bool = False
     override_redirect: bool = False
+    resizable: bool = False
     
     # Logging
     log_level: str = 'INFO'
@@ -52,6 +58,7 @@ class Config:
     def __post_init__(self):
         """Parse color after initialization."""
         self.alive_rgba = parse_color(self.alive_color)
+        self.red_rgba = parse_color(self.red_color)
 
 
 def load_config_file(path):
@@ -109,11 +116,15 @@ def parse_args():
     parser.add_argument('--stable-seconds', type=int, help='Seconds before restarting stable pattern')
     parser.add_argument('--restart-on-stable', type=bool, help='Auto-restart when stable')
     parser.add_argument('--seed', type=int, help='Random seed for reproducibility')
+    parser.add_argument('--two-color', action='store_true', help='Enable two-color mode (green and red)')
+    parser.add_argument('--interaction-prob', type=float, help='Probability of interaction between colors (0.0-1.0)')
+    parser.add_argument('--generations', dest='generations_mode', action='store_true', help='Enable generations mode (colors mix to create new colors)')
     
     # X11/WM options
-    parser.add_argument('--window-type', type=str, choices=['desktop', 'dock'], help='Window type hint')
+    parser.add_argument('--window-type', type=str, choices=['desktop', 'dock', 'normal'], help='Window type hint')
     parser.add_argument('--click-through', action='store_true', help='Enable click-through mode')
     parser.add_argument('--override-redirect', action='store_true', help='Bypass window manager')
+    parser.add_argument('--resizable', action='store_true', help='Make window resizable')
     
     # Logging
     parser.add_argument('--log-level', type=str, choices=['DEBUG', 'INFO', 'WARNING', 'ERROR'], help='Logging level')

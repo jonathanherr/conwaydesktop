@@ -102,7 +102,7 @@ def run(cfg):
     win_depth = 32 if has_argb else 24
     
     # Set EWMH properties
-    set_ewmh(dpy, win, use_dock=(cfg.window_type == 'dock'))
+    set_ewmh(dpy, win, window_type_name=cfg.window_type, resizable=cfg.resizable)
     
     # Set click-through if requested
     if cfg.click_through:
@@ -122,14 +122,22 @@ def run(cfg):
     logger.info(f"Grid dimensions: {rows}x{cols} cells ({cfg.cell_size}px each)")
     
     # Initialize Game of Life engine
-    life = Life(rows, cols, cfg.density, cfg.seed, toroidal=True)
+    life = Life(rows, cols, cfg.density, cfg.seed, toroidal=True, 
+                two_color=cfg.two_color, interaction_prob=cfg.interaction_prob,
+                generations_mode=cfg.generations_mode)
     
     # Initialize Cairo renderer
-    renderer = CairoRenderer(width, height, cfg.alive_rgba, cfg.bg_opacity)
+    renderer = CairoRenderer(width, height, cfg.alive_rgba, cfg.bg_opacity, cfg.red_rgba)
     
     # Mouse drag state
     is_dragging = False
     last_drag_cell = None
+    
+    # Window resize tracking
+    current_width = width
+    current_height = height
+    current_rows = rows
+    current_cols = cols
     
     # Frame timing
     target_dt = 1.0 / cfg.fps
@@ -148,7 +156,35 @@ def run(cfg):
                 if event.type == X.Expose:
                     logger.debug("Expose event received")
                 elif event.type == X.ConfigureNotify:
-                    logger.debug("ConfigureNotify event received")
+                    # Handle window resize
+                    new_width = event.width
+                    new_height = event.height
+                    
+                    if cfg.resizable and (new_width != current_width or new_height != current_height):
+                        logger.info(f"Window resized from {current_width}x{current_height} to {new_width}x{new_height}")
+                        current_width = new_width
+                        current_height = new_height
+                        
+                        # Recalculate grid dimensions
+                        new_rows = new_height // cfg.cell_size
+                        new_cols = new_width // cfg.cell_size
+                        
+                        if new_rows != current_rows or new_cols != current_cols:
+                            logger.info(f"Grid resized from {current_rows}x{current_cols} to {new_rows}x{new_cols}")
+                            current_rows = new_rows
+                            current_cols = new_cols
+                            
+                            # Recreate Life with new dimensions
+                            life = Life(new_rows, new_cols, cfg.density, cfg.seed, toroidal=True,
+                                      two_color=cfg.two_color, interaction_prob=cfg.interaction_prob,
+                                      generations_mode=cfg.generations_mode)
+                            
+                            # Recreate renderer with new dimensions
+                            renderer = CairoRenderer(new_width, new_height, cfg.alive_rgba, 
+                                                   cfg.bg_opacity, cfg.red_rgba)
+                            
+                            # Update graphics context
+                            gc = win.create_gc()
                 elif event.type == X.ButtonPress:
                     # Start dragging - always create living cells
                     is_dragging = True
@@ -160,7 +196,7 @@ def run(cfg):
                     grid_row = mouse_y // cfg.cell_size
                     
                     # Check bounds and create living cell
-                    if 0 <= grid_row < rows and 0 <= grid_col < cols:
+                    if 0 <= grid_row < current_rows and 0 <= grid_col < current_cols:
                         life.grid[grid_row, grid_col] = 1
                         last_drag_cell = (grid_row, grid_col)
                         logger.info(f"Started drawing at ({grid_row}, {grid_col}) - pausing simulation")
@@ -181,7 +217,7 @@ def run(cfg):
                         grid_row = mouse_y // cfg.cell_size
                         
                         # Check bounds and create living cell (avoid duplicates)
-                        if 0 <= grid_row < rows and 0 <= grid_col < cols:
+                        if 0 <= grid_row < current_rows and 0 <= grid_col < current_cols:
                             if last_drag_cell != (grid_row, grid_col):
                                 life.grid[grid_row, grid_col] = 1
                                 last_drag_cell = (grid_row, grid_col)
@@ -217,15 +253,25 @@ def run(cfg):
             
             # For 24-bit windows, clear to show desktop background
             if win_depth == 24:
-                win.clear_area(0, 0, width, height)
+                win.clear_area(0, 0, current_width, current_height)
                 dpy.flush()
             
             # Render
-            renderer.draw_cells(life.grid, cfg.cell_size)
+            if cfg.generations_mode:
+                renderer.draw_cells(life.grid, cfg.cell_size,
+                                  color_palette=life.color_palette,
+                                  color_counts=life.color_counts)
+            elif cfg.two_color:
+                renderer.draw_cells(life.grid, cfg.cell_size, 
+                                  grid_red=life.grid_red,
+                                  green_count=life.last_alive_count,
+                                  red_count=life.last_alive_count_red)
+            else:
+                renderer.draw_cells(life.grid, cfg.cell_size)
             buf = renderer.get_buffer()
             
             # Blit to window
-            blit(dpy, win, gc, width, height, win_depth, buf)
+            blit(dpy, win, gc, current_width, current_height, win_depth, buf)
             
             # Frame pacing
             now = time.perf_counter()
@@ -238,8 +284,16 @@ def run(cfg):
             frame_count += 1
             if now - last_fps_log >= 10.0:
                 actual_fps = frame_count / (now - last_fps_log)
-                logger.info(f"FPS: {actual_fps:.1f}, Generation: {life.generation}, "
-                           f"Alive cells: {life.last_alive_count}")
+                if cfg.generations_mode:
+                    num_colors = len(life.color_counts)
+                    logger.info(f"FPS: {actual_fps:.1f}, Generation: {life.generation}, "
+                               f"Alive cells: {life.last_alive_count}, Colors: {num_colors}")
+                elif cfg.two_color:
+                    logger.info(f"FPS: {actual_fps:.1f}, Generation: {life.generation}, "
+                               f"Green cells: {life.last_alive_count}, Red cells: {life.last_alive_count_red}")
+                else:
+                    logger.info(f"FPS: {actual_fps:.1f}, Generation: {life.generation}, "
+                               f"Alive cells: {life.last_alive_count}")
                 frame_count = 0
                 last_fps_log = now
             
